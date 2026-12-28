@@ -1,0 +1,70 @@
+name: Publish TR3000 112M build 2
+on:
+  push:
+    branches: ['publish-tr3000-112m-r2']
+    paths: ['.github/workflows/publish-tr3000-r2.yml']
+permissions:
+  contents: write
+  actions: read
+jobs:
+  release:
+    if: github.repository == 'jack16683/immortalwrt-mt798x-rebase'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      SHA: '0641380b720504955e389580b4341bf77cc03fb1'
+      TAG: 'tr3000-25.12-112m-r2'
+      BIN: 'immortalwrt-mediatek-filogic-cudy_tr3000-v1-mtkuboot-squashfs-sysupgrade.bin'
+      ZIP: TR3000-mod-112m-25.12-2.zip
+    steps:
+      - name: Verify build identity and binary digests
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api "repos/$GH_REPO/actions/runs/52382221152" | jq -e --arg sha "$SHA" '.head_sha==$sha and .conclusion=="success" and .run_number==2'
+          gh api "repos/$GH_REPO/actions/artifacts/18089854109/zip" > "$ZIP"
+          echo "57a992036f64a6bba5640bbd93875f177ca654449ab73808d8f1464fca38c548  $ZIP" | sha256sum -c -
+          unzip -q "$ZIP" -d build
+          (cd build && sha256sum -c SHA256SUMS)
+          cp "build/$BIN" .
+          cp build/*.manifest packages.txt
+          echo "00f1519fc83d8f644281e92e139baeb12b2e3758508e60384fbc8f1479ecc069  $BIN" | sha256sum -c -
+          sha256sum "$BIN" "$ZIP" packages.txt > SHA256SUMS
+          cat > notes.md <<'NOTES'
+          适用于 **Cudy TR3000 v1，128 MB NAND，第三方 MTK U-Boot 的 mod-112m 布局**。UBI 起点 `0x5c0000`，长度 `0x7000000`。不适用于原厂 64M、其他容量或 OpenWrt 官方 U-Boot 的 ITB 布局。
+          
+          ### 下载与刷写
+          
+          - 直接下载下方 `*mtkuboot-squashfs-sysupgrade.bin`（41.85 MiB）。完整构建包 `TR3000-mod-112m-25.12-2.zip` 另含软件包清单、编译配置和源码版本。GitHub 自动生成的 Source code 仅含源码。
+          - 从其他固件迁移时，先备份配置，使用网线连接 LAN。在已有 U-Boot 里选择 **mod-112m → 更新固件**。不要更新 BL2、FIP 或 U-Boot。跨版本不保留旧配置，不强制升级。
+          - 默认 LAN 地址为 `192.168.1.1`。首次登录请设置管理密码及无线密码。OpenClash 初始关闭，需自行导入配置。使用 USB 共享上网时，将实际识别的 USB 网卡设为 DHCP 客户端并加入 WAN 防火墙区域。
+          
+          ### 固件内容
+          
+          - ImmortalWrt 25.12-SNAPSHOT，Linux 6.12.122，中文 LuCI Bootstrap。
+          - MediaTek mt_wifi 7.6.7.3、HNAT、WARP、TurboACC MTK。
+          - OpenClash 0.48.002，内置 Mihomo v1.19.36 ARM64、dnsmasq-full、nftables TProxy 和 TUN。
+          - USB 3.0，支持 RNDIS、CDC-ECM、NCM、QMI、MBIM 驱动与工具。未预设 USB 接口名。
+          
+          [Actions 构建 #2](https://github.com/jack16683/immortalwrt-mt798x-rebase/actions/runs/52382221152) · [构建配方](https://github.com/jack16683/immortalwrt-mt798x-rebase/blob/0641380b720504955e389580b4341bf77cc03fb1/tr3000/build.sh)
+          
+          已检查镜像设备树、包清单、无线模块及内置核心。尚未验证实机启动、USB 联网及硬件加速效果。
+          
+          **BIN SHA256** `00f1519fc83d8f644281e92e139baeb12b2e3758508e60384fbc8f1479ecc069`
+          NOTES
+      - name: Publish only after checking all four draft assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release create "$TAG" --draft --target "$SHA" --title "Cudy TR3000 v1 · 112M · ImmortalWrt 25.12 · Build 2" --notes-file notes.md "$BIN" "$ZIP" packages.txt SHA256SUMS
+          id=$(gh release view "$TAG" --json databaseId --jq .databaseId)
+          gh api "repos/$GH_REPO/releases/$id" > draft.json
+          jq -e --arg sha "$SHA" '.draft and .target_commitish==$sha and (.assets|length)==4' draft.json
+          for f in "$BIN" "$ZIP" packages.txt SHA256SUMS; do
+            digest="sha256:$(sha256sum "$f" | cut -d' ' -f1)"
+            jq -e --arg f "$f" --arg d "$digest" 'any(.assets[]; .state=="uploaded" and .name==$f and .digest==$d)' draft.json
+          done
+          gh api -X PATCH "repos/$GH_REPO/releases/$id" -F draft=false -F prerelease=false --jq .html_url
+          test "$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha)" = "$SHA"
