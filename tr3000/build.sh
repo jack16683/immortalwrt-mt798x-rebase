@@ -85,7 +85,10 @@ CONFIG_PACKAGE_wpad-openssl=y
 CONFIG_PACKAGE_firewall4=y
 CONFIG_PACKAGE_dnsmasq_full_nftset=y
 CONFIG_PACKAGE_kmod-nft-nat=y
-CONFIG_PACKAGE_kmod-nft-compat=y
+# OpenClash uses firewall4/nftables. Legacy ip_tables is not built by this kernel.
+# CONFIG_PACKAGE_kmod-nft-compat is not set
+# CONFIG_PACKAGE_kmod-nf-ipt is not set
+# CONFIG_RUBY_ENABLE_YJIT is not set
 CONFIG_PACKAGE_kmod-usb-serial-wwan=y
 CONFIG_PACKAGE_kmod-usb-net-asix-ax88179=y
 CONFIG_PACKAGE_kmod-usb-net-cdc-eem=y
@@ -111,7 +114,7 @@ EOF
     grep -Fxq "CONFIG_$k=y" .config || { echo "::error::missing $k"; bad=1; }
   done
   test "$bad" = 0
-  ! grep -Ex 'CONFIG_PACKAGE_(kmod-mt7915e|kmod-mt76|dnsmasq|ip-tiny)=y' .config || exit 1
+  ! grep -Ex 'CONFIG_PACKAGE_(kmod-mt7915e|kmod-mt76|kmod-nf-ipt|kmod-nft-compat|dnsmasq|ip-tiny)=y' .config || exit 1
   ;;
 download)
   make -j8 download || make -j2 download V=s
