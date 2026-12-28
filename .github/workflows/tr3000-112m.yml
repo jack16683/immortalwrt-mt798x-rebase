@@ -1,0 +1,67 @@
+name: TR3000 112M ImmortalWrt 25.12
+on:
+  workflow_dispatch:
+  push:
+    branches: ['25.12']
+    paths: ['tr3000/build.sh', '.github/workflows/tr3000-112m.yml']
+permissions:
+  contents: read
+jobs:
+  firmware:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    env:
+      FORCE_UNSAFE_CONFIGURE: "1"
+      TZ: Asia/Shanghai
+      SRC_REV: ${{ github.sha }}
+      OC_REV: e553e82e01c697aefbe1555261a503f425e00ccd
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: src
+          persist-credentials: false
+      - name: Prepare Ubuntu and fetch pinned sources
+        run: bash src/tr3000/build.sh init
+      - uses: actions/cache@v4
+        with:
+          path: |
+            src/dl
+            src/.ccache
+          key: tr3000-2512-${{ env.SRC_REV }}-${{ github.run_id }}
+          restore-keys: tr3000-2512-
+      - name: Configure MT7981, OpenClash and USB modems
+        run: bash src/tr3000/build.sh configure
+      - name: Download build inputs
+        run: bash src/tr3000/build.sh download
+      - name: Build 112 MiB firmware
+        run: bash src/tr3000/build.sh compile
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: inspect-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            src/bin/targets/mediatek/filogic/*mtkuboot*sysupgrade.bin
+            src/bin/targets/mediatek/filogic/*.manifest
+            src/bin/targets/mediatek/filogic/*.buildinfo
+            seed.config
+          if-no-files-found: ignore
+          retention-days: 3
+      - name: Verify image, layout, modules and package manifest
+        run: bash src/tr3000/build.sh verify
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TR3000-mod-112m-25.12-${{ github.run_number }}
+          path: out/
+          if-no-files-found: error
+          retention-days: 60
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: diagnostics-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            src/.config
+            src/logs/**/*.txt
+            src/logs/**/*.log
+            *.log
+          include-hidden-files: true
+          retention-days: 5
